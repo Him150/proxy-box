@@ -1,7 +1,7 @@
 {
   "name": "p-box",
   "author": "Lukas",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch --include src src/index.ts",

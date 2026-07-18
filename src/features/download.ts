@@ -3,107 +3,86 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import dns from 'dns';
+import { promisify } from 'util';
 
-export function downloadCore(downloadPath: string) {
-  return new Promise(async (resolve, reject) => {
-    if (os.platform() !== 'linux') {
-      reject('Core: Unsupport Platform - ' + os.platform());
-      return;
+const resolveTxt = promisify(dns.resolveTxt);
+
+export async function downloadCore(downloadPath: string): Promise<number | false> {
+  if (os.platform() !== 'linux') {
+    throw new Error('Core: Unsupport Platform - ' + os.platform());
+  }
+  if (os.arch() !== 'x64') {
+    throw new Error('Core: Unsupport Arch - ' + os.arch());
+  }
+
+  try {
+    const txtRecords = await resolveTxt('core-url.p-box.app.lukas1.eu.org');
+    const txtValue = Array.isArray(txtRecords) ? txtRecords[0].join('') : '';
+    if (!txtValue) {
+      throw new Error('Core: Empty TXT record');
     }
-    if (os.arch() !== 'x64') {
-      reject('Core: Unsupport Arch - ' + os.arch());
-      return;
-    }
 
-    let url = '';
-
+    let url: string;
     try {
-      const txtRecords = await new Promise<string[][]>((resolveDNS, rejectDNS) => {
-        dns.resolveTxt('core-url.p-box.app.lukas1.eu.org', (err, records) => {
-          if (err) rejectDNS(err);
-          else resolveDNS(records);
-        });
-      });
-      const txtValue = Array.isArray(txtRecords) ? txtRecords[0].join('') : '';
-      if (!txtValue) {
-        reject('Core: Empty TXT record');
-        return;
-      }
-      try {
-        url = Buffer.from(txtValue, 'base64').toString('utf-8');
-      } catch {
-        reject('Core: Failed to decode TXT record');
-        return;
-      }
-
-      if (!url.startsWith('http')) {
-        reject('Core: Invalid decoded URL - ' + url);
-        return;
-      }
-      const response = await axios({
-        method: 'get',
-        url: url,
-        responseType: 'arraybuffer',
-        maxRedirects: 10,
-      });
-
-      fs.writeFileSync(path.resolve(process.cwd(), downloadPath), response.data);
-      resolve(response.data.length);
-    } catch (err) {
-      console.log(err);
-      resolve(false);
+      url = Buffer.from(txtValue, 'base64').toString('utf-8');
+    } catch {
+      throw new Error('Core: Failed to decode TXT record');
     }
-  });
+
+    if (!url.startsWith('http')) {
+      throw new Error('Core: Invalid decoded URL - ' + url);
+    }
+
+    const response = await axios({
+      method: 'get',
+      url,
+      responseType: 'arraybuffer',
+      maxRedirects: 10,
+    });
+
+    fs.writeFileSync(path.resolve(process.cwd(), downloadPath), response.data);
+    return response.data.length;
+  } catch (err) {
+    console.error(err);
+    return false;
+  }
 }
 
-export function downloadCloudflared(downloadPath: string) {
-  return new Promise(async (resolve, reject) => {
-    let url = 'https://github.com/cloudflare/cloudflared/releases/latest/download/';
+export async function downloadCloudflared(downloadPath: string): Promise<number | false> {
+  const baseUrl = 'https://github.com/cloudflare/cloudflared/releases/latest/download/';
+  let url = baseUrl;
 
-    if (os.platform() == 'linux') {
-      let name = 'cloudflared-linux-';
-      switch (os.arch()) {
-        case 'arm64':
-          name += 'arm64';
-          break;
-        case 'x64':
-          name += 'amd64';
-          break;
-        default:
-          reject('Cloudflared: Unsupport Arch - ' + os.arch());
-          return;
-          break;
-      }
-      url = url + name;
-    } else if (os.platform() == 'win32') {
-      let name = 'cloudflared-windows-';
-      switch (os.arch()) {
-        case 'x64':
-          name += 'amd64.exe';
-          break;
-        default:
-          reject('Cloudflared: Unsupport Arch - ' + os.arch());
-          return;
-          break;
-      }
-      url = url + name;
+  if (os.platform() === 'linux') {
+    const arch = os.arch();
+    if (arch === 'arm64') {
+      url += 'cloudflared-linux-arm64';
+    } else if (arch === 'x64') {
+      url += 'cloudflared-linux-amd64';
     } else {
-      reject('Cloudflared: Unsupport Platform - ' + os.platform());
-      return;
+      throw new Error('Cloudflared: Unsupport Arch - ' + arch);
     }
+  } else if (os.platform() === 'win32') {
+    if (os.arch() === 'x64') {
+      url += 'cloudflared-windows-amd64.exe';
+    } else {
+      throw new Error('Cloudflared: Unsupport Arch - ' + os.arch());
+    }
+  } else {
+    throw new Error('Cloudflared: Unsupport Platform - ' + os.platform());
+  }
 
-    try {
-      const response = await axios({
-        method: 'get',
-        url: url,
-        responseType: 'arraybuffer',
-        maxRedirects: 10,
-      });
-      fs.writeFileSync(path.resolve(process.cwd(), downloadPath), response.data);
-      resolve(response.data.length);
-    } catch (err) {
-      console.log(err);
-      resolve(false);
-    }
-  });
+  try {
+    const response = await axios({
+      method: 'get',
+      url,
+      responseType: 'arraybuffer',
+      maxRedirects: 10,
+    });
+
+    fs.writeFileSync(path.resolve(process.cwd(), downloadPath), response.data);
+    return response.data.length;
+  } catch (err) {
+    console.error(err);
+    return false;
+  }
 }
